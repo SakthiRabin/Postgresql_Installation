@@ -1,0 +1,106 @@
+####################################################################################
+## Upgrading postgresql to the latest 14.5 version in the server from 9.6 version ##
+####################################################################################
+
+1# Copy the postgresql latest version package "postgresql-14.5.tar.gz" to the /usr/src/ directory and extract the same.
+
+cp ./postgresql-14.5.tar.gz /usr/src/ 
+cd /usr/src/ 
+tar -xvf postgresql-14.5.tar.gz
+
+2# Check whether the below dependency packages are already installed and if not install using the below steps.
+
+yum install readline
+yum install readline-devel
+yum install ncurses-libs
+yum install ncurses-devel
+yum install zlib
+yum install zlib-devel
+yum install openssl-devel
+
+3# Then configure the postgresql 14.5 version for the installation.
+
+cd /usr/src/postgresql-14.5/
+
+./configure --prefix=/var/lib/postgresql --with-pgport=5225 --with-openssl
+
+4# If the configuration is successfull without any errors, then proceed with the below steps for installation.
+
+make
+make install
+
+mkdir -p /var/lib/postgresql/14.5/data/
+
+5# Create "postgres" user in the server using the below command.
+
+useradd postgres 
+
+6# Changing the ownership as "postgres" user for the postgresql base directories.
+
+chown postgres:postgres /var/lib/postgresql/14.5/data/
+
+7# Login as "postgres" user and follow the below steps.
+
+su postgres
+/var/lib/postgresql/bin/initdb -D /var/lib/postgresql/14.5/data
+/var/lib/postgresql/bin/pg_ctl -D /var/lib/postgresql/14.5/data start
+exit
+
+8# Create the softlink for the postgres commands into the /usr/bin as root user.
+
+ln -sf /var/lib/postgresql/bin/*  /usr/bin/
+
+9# Once created the database and user. Login into the database as postgres user.
+psql -U postgres postgres 
+
+10# Postgresql Fine tuning based on the server's capability for the respective psql versions.
+
+NOTE: Please refer the link for generating the postgres tuning for the your server. ( https://pgtune.leopard.in.ua/ )
+
+Add the following lines at the end of the "/var/lib/postgresql/14.5/data/postgresql.conf" file
+<----->
+
+# DB Version: 14
+# OS Type: linux
+# DB Type: desktop
+# Total Memory (RAM): 24 GB
+# CPUs num: 4
+# Connections num: 200
+# Data Storage: hdd
+
+max_connections = 200
+shared_buffers = 1536MB
+effective_cache_size = 6GB
+maintenance_work_mem = 1536MB
+checkpoint_completion_target = 0.9
+wal_buffers = 16MB
+default_statistics_target = 100
+random_page_cost = 4
+effective_io_concurrency = 2
+work_mem = 3276kB
+min_wal_size = 100MB
+max_wal_size = 2GB
+max_worker_processes = 4
+max_parallel_workers_per_gather = 2
+max_parallel_workers = 4
+max_parallel_maintenance_workers = 2
+
+## This is additional ##
+listen_addresses = '*'
+port = 5432
+
+<----->
+
+11# Init Script for Postgresql
+
+cp postgresql-14.5/contrib/start-scripts/linux /etc/init.d/postgres
+chmod 777 /etc/init.d/postgres11.16
+
+vim /etc/init.d/postgres
+       
+	Edit/Apply the changes in the /etc/init.d/postgres following variable values.
+	# Installation prefix
+	prefix=/var/lib/postgresql
+	# Data directory
+	PGDATA="/var/lib/postgresql/14.5/data"
+
