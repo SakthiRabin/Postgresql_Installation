@@ -1,0 +1,62 @@
+ Finding and fixing slow queries.
+
+Step 1: Find the worst offenders.
+
+-- Enable if not already:
+-- ALTER SYSTEM SET shared_preload_libraries = 'pg_stat_statements';
+-- Restart PostgreSQL.
+
+-- Top 5 by total time (these hurt your server the most)
+SELECT
+    round(total_exec_time::numeric, 0) as total_ms,
+    calls,
+    round(mean_exec_time::numeric, 2) as avg_ms,
+    left(query, 100) as query
+FROM pg_stat_statements
+ORDER BY total_exec_time DESC
+LIMIT 5;
+
+Step 2: Understand WHY it's slow.
+
+-- Copy the slow query and run:
+EXPLAIN (ANALYZE, BUFFERS, FORMAT TEXT)
+SELECT ... your slow query here ...;
+
+-- What to look for:
+-- Seq Scan on large table → needs an index
+-- Nested Loop with high row count → join strategy problem
+-- Sort with external merge → needs more work_mem
+-- Buffers: shared read (high) → data not in cache
+
+Step 3: Common fixes.
+
+FIX 1 — MISSING INDEX
+-- Seq Scan on users WHERE email = ?
+CREATE INDEX CONCURRENTLY idx_users_email ON users(email);
+-- Seq Scan → Index Scan. 500ms → 2ms.
+
+FIX 2 — MISSING COMPOSITE INDEX
+-- Seq Scan on orders WHERE user_id = ? AND status = ?
+CREATE INDEX CONCURRENTLY idx_orders_user_status
+    ON orders(user_id, status);
+-- Put the equality column first.
+
+FIX 3 — N+1 QUERY PATTERN
+-- Your app runs SELECT * FROM orders WHERE user_id = ?
+-- once per user in a loop. 100 users = 100 queries.
+-- Fix in your app:
+SELECT * FROM orders WHERE user_id = ANY($1::UUID[]);
+-- One query. Pass an array of user IDs.
+
+FIX 4 — COUNT(*) ON LARGE TABLE
+-- SELECT count(*) FROM orders; scans entire table.
+-- Approximate count (instant):
+SELECT n_live_tup FROM pg_stat_user_tables
+WHERE relname = 'orders';
+-- Good enough for dashboards.
+
+FIX 5 — OVER-SELECTING COLUMNS
+-- SELECT * FROM users; fetches every column including blobs.
+-- Be specific:
+SELECT id, email, name FROM users;
+-- Less data transferred, faster query.

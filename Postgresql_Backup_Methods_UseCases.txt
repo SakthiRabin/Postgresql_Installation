@@ -1,0 +1,62 @@
+Three backup methods. Pick the right one.
+
+PostgreSQL gives you three options. Each solves a different problem.
+
+1. pg_dump — The snapshot
+
+bash# Full database dump, compressed
+
+pg_dump -Fc -Z 6 mydb > backup_$(date +%Y%m%d).dump
+
+# Restore
+
+pg_restore -d mydb backup_20260210.dump
+
+
+Good for: Small databases (<10 GB), simple projects, quick exports.
+Bad for: Large databases (slow), point-in-time recovery (impossible).
+
+2. pg_basebackup — The full copy
+
+bash# Complete cluster backup
+
+pg_basebackup -D /backups/base \
+  -Ft -z -P -v \
+  -U replicator
+
+Good for: Full server restore, setting up replicas.
+
+Bad for: Frequent backups (copies everything every time).
+
+
+3. WAL archiving — The timeline
+
+sql-- Enable in postgresql.conf
+ALTER SYSTEM SET wal_level = replica;
+ALTER SYSTEM SET archive_mode = on;
+ALTER SYSTEM SET archive_command = 
+  'cp %p /backups/wal/%f';
+ALTER SYSTEM SET archive_timeout = 300;
+SELECT pg_reload_conf();
+
+Good for: Point-in-time recovery, minimal data loss, large databases.
+
+Bad for: Nothing. This is what you want.
+
+The solo dev answer:
+
+Database < 5 GB?
+  → pg_dump daily + WAL archiving
+
+Database 5-50 GB?
+  → pg_basebackup weekly + WAL archiving
+
+Database > 50 GB?
+  → pg_basebackup weekly + WAL archiving + incremental strategy
+
+WAL archiving is the common thread. It gives you something the others can't: go back to any point in time.
+
+Accidentally deleted production data at 2:47 PM?
+
+Restore base backup → replay WAL → stop at 2:46 PM
+
